@@ -1,29 +1,44 @@
+# Nonogram Solver
+
 [![make.fun](https://make.fun/badge/nonogram-solver-01-run-20261202.svg)](https://make.fun/bounty/nonogram-solver-01-run-20261202)
 [![rank](https://make.fun/badge/nonogram-solver-01-run-20261202/smrfkeenam-hue/makefun-nonogram-solver-01-run-20261202/rank.svg)](https://make.fun/bounty/nonogram-solver-01-run-20261202)
 [![reward](https://make.fun/badge/nonogram-solver-01-run-20261202/smrfkeenam-hue/makefun-nonogram-solver-01-run-20261202/reward.svg)](https://make.fun/bounty/nonogram-solver-01-run-20261202)
 
-# Nonogram solver
-
-Entry for the make.fun bounty "Build the best nonogram solver, 2 December 2026".
-`main.ts` (Node 22, no dependencies) reads every instance under
-`$MAKEFUN_INPUT_DIR` (default `/input`) and writes
-`$MAKEFUN_OUTPUT_DIR/<id>/solution.txt` (default `/output`).
+A deterministic nonogram solver in a single `main.ts` (Node built-ins only,
+no network, no dependencies).
 
 ## Approach
 
-- **Line solving**: each row/column clue is a small automaton; reachable-state
-  sets are BigInt bitsets, so solving a line exactly (forward/backward DP)
-  is O(n) bigint operations. Propagation runs to a fixed point.
-- **Small puzzles**: line solving leaves only a few unknowns, finished by
-  contradiction probing and depth-first search with propagation per node.
-- **Large puzzles**: line solving forces almost nothing at 40+ a side, so
-  these use belief propagation over the row/column factor graph — line
-  factor marginals from a weighted forward/backward pass over the same
-  automaton — with decimation (fix the most confident cells, repeat).
-  Failed attempts retry with different damping, decimation rates and
-  ranking noise; an exact search finishes once few cells remain free.
-- **Deterministic**: effort is capped by a work budget (line-solve calls and
-  BP sweeps), never wall-clock, and randomness is seeded from the clues, so
-  repeated runs produce byte-identical output. Puzzles are solved smallest
-  first, unused budget is recycled, and failures get a second pass with
-  whatever budget remains.
+- **Exact line solving**: each row/column clue is compiled to a small
+  automaton (gap / separator / in-block states). Forward–backward DP over
+  the automaton yields, per cell, whether it is forced filled or forced
+  empty in every valid placement of that line; propagation iterates this
+  to a fixpoint.
+- **Small puzzles** are finished with DFS + propagation.
+- **Medium/large puzzles**: belief propagation over the row/column factor
+  graph (exact line marginals via the same automaton DP with cavity
+  log-odds priors) produces a belief per cell. Then an exact DPLL search
+  branches on the most-confident unknown cell first, with propagation at
+  every node and chronological backtracking — belief quality turns the
+  search into a near-straight-line descent, and backtracking repairs the
+  occasional wrong branch.
+- **Fallbacks** for anything still unsolved within budget: BP-guided
+  decimation with snapshot backtracking, then min-conflicts repair using
+  min-plus line DP flip deltas. Every instance is always answered in
+  format.
+- **Deterministic work budgeting**: all randomness is seeded from the
+  puzzle clues; budgets are node/step counts and an estimated-work pool
+  shared across the set, never wall-clock reads. Puzzles are solved
+  smallest-first so cheap points are secured before large ones spend
+  budget, and unsolved puzzles get retry phases with different seeds
+  while estimated budget remains.
+
+## Run
+
+```
+node main.ts [inputDir] [outputDir]
+```
+
+Defaults: `$MAKEFUN_INPUT_DIR` / `/input` for input,
+`$MAKEFUN_OUTPUT_DIR` / `/output` for output. Reads
+`<input>/iNNN/puzzle.txt`, writes `<output>/iNNN/solution.txt`.
